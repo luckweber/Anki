@@ -1,0 +1,1443 @@
+# RTS Kenshi-Style Project - Cursor Rules
+
+## Project Overview
+
+This is a multiplayer RTS game inspired by Kenshi, built with Unreal Engine 5.4 and the Gameplay Ability System (GAS).
+
+**Key Features:**
+- RTS-style camera with WASD movement, edge scrolling, and zoom
+- GAS-based combat system with attributes (Health, Stamina, Damage, Defense)
+- Multiplayer support via Listen Server
+- Unit selection and command system
+
+---
+
+## Architecture
+
+### Module Structure
+
+```
+Source/RTS/
+├── RTS.Build.cs              # Module dependencies (GAS, Networking)
+├── Public/                   # Header files (.h)
+│   ├── Core/                 # Game framework classes
+│   │   ├── RTSGameMode.h
+│   │   ├── RTSGameState.h
+│   │   ├── RTSPlayerState.h
+│   │   ├── RTSSquadManager.h          # [Phase 2] Control groups
+│   │   ├── RTSFormationManager.h      # [Phase 2] Formation calculations
+│   │   └── RTSResourceManager.h       # [Phase 5] Global resource tracking
+│   ├── Player/               # Player-related classes
+│   │   ├── RTSPlayerController.h
+│   │   ├── RTSCameraManager.h
+│   │   └── RTSSelectionBox.h          # [Phase 2] Box selection UI
+│   ├── Characters/           # Character classes
+│   │   ├── RTSCharacterBase.h
+│   │   └── RTSCharacter.h
+│   ├── AI/                   # [Phase 2] AI System
+│   │   └── RTSAIController.h          # Unit AI behavior
+│   ├── GAS/                  # Gameplay Ability System
+│   │   ├── RTSAbilitySystemComponent.h
+│   │   ├── RTSAttributeSet.h
+│   │   ├── RTSGameplayAbility.h
+│   │   ├── RTSGameplayEffectContext.h # [Phase 3] Custom context
+│   │   ├── RTSGameplayTags.h          # [Phase 3] Native tags
+│   │   ├── RTSAbilitySystemGlobals.h  # [Phase 3] Custom globals
+│   │   ├── RTSTargetData.h            # [Phase 3] Custom target data
+│   │   ├── Abilities/                 # Specific abilities
+│   │   │   └── GA_MeleeAttack.h
+│   │   ├── Effects/                   # Gameplay Effects
+│   │   │   └── RTSGameplayEffects.h
+│   │   ├── Executions/                # [Phase 3] Damage calculations
+│   │   │   └── RTSDamageExecution.h
+│   │   └── Calculations/              # [Phase 3] MMCs
+│   │       ├── RTSMaxHealthMMC.h
+│   │       ├── RTSMaxStaminaMMC.h
+│   │       └── RTSMeleeDamageMMC.h
+│   ├── Components/           # Reusable components
+│   │   ├── RTSSelectionComponent.h    # [Phase 2] Selection visuals
+│   │   ├── RTSBodyPartComponent.h     # [Phase 4] Kenshi-style HP
+│   │   ├── RTSFactionComponent.h      # [Phase 5] Faction membership
+│   │   └── RTSResourceComponent.h     # [Phase 5] Resource storage
+│   ├── Factions/             # [Phase 5] Faction System
+│   │   ├── RTSFactionTypes.h          # Enums and structs
+│   │   └── RTSFactionSubsystem.h      # World subsystem
+│   └── Buildings/            # [Phase 5] Building System
+│       ├── RTSBuildingTypes.h         # Enums and structs
+│       ├── RTSBuildingBase.h          # Base building class
+│       └── RTSBuildingManager.h       # Building placement/tracking
+└── Private/                  # Implementation files (.cpp)
+    └── [mirrors Public structure]
+```
+
+---
+
+## Code Conventions
+
+### Naming Conventions
+
+| Type | Convention | Example |
+|------|------------|---------|
+| Classes | Prefix with A (Actor), U (UObject), F (Struct) | `ARTSCharacterBase`, `URTSAttributeSet` |
+| Interfaces | Prefix with I | `IAbilitySystemInterface` |
+| Gameplay Abilities | Prefix with GA_ | `UGA_MeleeAttack` |
+| Gameplay Effects | Prefix with GE_ | `UGE_Damage` |
+| Gameplay Tags | Dot notation | `Ability.Cooldown.MeleeAttack` |
+| Blueprint-exposed functions | Use UFUNCTION macros | `UFUNCTION(BlueprintCallable)` |
+
+### GAS Conventions
+
+1. **Abilities** should inherit from `URTSGameplayAbility`
+2. **Effects** should be defined in code or as Blueprint data assets
+3. **Attributes** are defined in `URTSAttributeSet`
+4. **Tags** follow the format: `Category.Subcategory.Name`
+
+### Multiplayer Conventions
+
+1. **Authority checks**: Always use `HasAuthority()` before modifying game state
+2. **Replication**: Use `DOREPLIFETIME` macros in `GetLifetimeReplicatedProps`
+3. **RPCs**: Server functions use `UFUNCTION(Server, Reliable)`
+4. **Prediction**: Use `NetExecutionPolicy::LocalPredicted` for responsive abilities
+
+---
+
+## Key Classes
+
+### RTSCharacterBase
+
+Base class for all controllable characters (players and AI).
+
+```cpp
+// Important interfaces:
+- IAbilitySystemInterface  // Required for GAS
+
+// Key components:
+- URTSAbilitySystemComponent* AbilitySystemComponent
+- URTSAttributeSet* AttributeSet
+
+// Key functions:
+- GetHealth(), GetStamina(), GetHealthPercent()
+- ApplyDamage(float Amount, AActor* Causer)
+- IsAlive()
+```
+
+### RTSAttributeSet
+
+Defines all character attributes.
+
+```cpp
+// Vital Attributes (Replicated):
+- Health, MaxHealth
+- Stamina, MaxStamina
+
+// Combat Attributes (Replicated):
+- MeleeDamage
+- Defense
+- AttackSpeed
+
+// Meta Attributes (Not replicated):
+- IncomingDamage  // Used for damage calculation
+```
+
+### RTSAbilitySystemComponent
+
+Custom ASC with helper functions.
+
+```cpp
+// Key functions:
+- GrantAbilities(TArray<TSubclassOf<UGameplayAbility>>)
+- ApplyInitialEffects(TArray<TSubclassOf<UGameplayEffect>>)
+- ClearAllAbilities()
+
+// Replication Mode: Mixed (for player characters)
+```
+
+### RTSCameraManager
+
+RTS-style free camera.
+
+```cpp
+// Features:
+- WASD / Arrow key movement
+- Edge scrolling
+- Mouse wheel zoom
+- Smooth interpolation
+
+// Key properties:
+- MoveSpeed, ZoomStep, EdgeScrollThreshold
+- MinZoom, MaxZoom, DefaultZoom
+```
+
+### RTSPlayerController
+
+Handles player input and unit commands.
+
+```cpp
+// Selection:
+- SelectUnit(), AddUnitToSelection(), ClearSelection()
+- SelectedUnits array
+
+// Commands:
+- CommandMoveToLocation(FVector)
+- CommandAttackTarget(AActor*)
+- CommandStop()
+```
+
+---
+
+## Phase 2: Squad System Classes
+
+### RTSSelectionBox (UI Widget)
+
+UI widget for drawing box selection rectangle.
+
+```cpp
+// Usage:
+- StartSelection(FVector2D StartPos)  // When mouse pressed
+- UpdateSelection(FVector2D CurrentPos)  // While dragging
+- EndSelection()  // When mouse released
+- GetSelectionRect()  // Get FBox2D for unit detection
+```
+
+### RTSSelectionComponent
+
+Component for units to handle selection state and visual feedback.
+
+```cpp
+// Add to any selectable actor:
+UPROPERTY()
+URTSSelectionComponent* SelectionComponent;
+
+// Key functions:
+- Select(), Deselect(), ToggleSelection()
+- IsSelected(), IsSelectable()
+- SetOwningPlayer(int32 PlayerID)
+- SetHovered(bool) // For mouse-over highlight
+```
+
+### RTSSquadManager
+
+Manages control groups (like Ctrl+1-9 in classic RTS).
+
+```cpp
+// Assign selected units to group:
+SquadManager->AssignToControlGroup(1, SelectedUnits);
+
+// Recall group:
+TArray<ARTSCharacterBase*> Group = SquadManager->GetControlGroup(1);
+
+// Formation positions:
+TArray<FVector> Positions = SquadManager->CalculateFormationPositions(
+    Center, Forward, UnitCount, Spacing);
+```
+
+### RTSFormationManager
+
+Static utility for calculating formation positions.
+
+```cpp
+// Formation types:
+ERTSFormation::Line      // Horizontal line
+ERTSFormation::Column    // Single file
+ERTSFormation::Wedge     // V-shape
+ERTSFormation::Box       // Grid
+ERTSFormation::Circle    // Defensive circle
+ERTSFormation::Staggered // Checkerboard
+
+// Usage:
+TArray<FVector> Positions = URTSFormationManager::CalculateFormation(
+    ERTSFormation::Wedge,
+    TargetLocation,
+    ForwardDirection,
+    UnitCount,
+    150.0f  // Spacing
+);
+```
+
+### RTSAIController
+
+AI Controller for unit behavior.
+
+```cpp
+// Commands:
+- CommandMoveTo(FVector Location, bool bQueue)
+- CommandAttack(AActor* Target, bool bQueue)
+- CommandFollow(AActor* Target, float Distance, bool bQueue)
+- CommandPatrol(TArray<FVector> Points)
+- CommandStop()
+- CommandHoldPosition()
+
+// States (ERTSAIState):
+- Idle, Moving, Attacking, Following, Patrolling, Fleeing, Dead
+
+// Auto-attack:
+UPROPERTY() bool bAutoAttack = true;
+UPROPERTY() float DetectionRange = 800.0f;
+UPROPERTY() float AttackRange = 200.0f;
+```
+
+---
+
+## Phase 3: Advanced GAS Classes
+
+### FRTSGameplayEffectContext
+
+Custom effect context with combat details. Requires NetSerialize for multiplayer.
+
+```cpp
+// Data stored in context:
+ERTSDamageType DamageType;      // Cut, Blunt, Pierce, Fire, Poison
+ERTSBodyPart TargetBodyPart;    // Head, Chest, Arms, Legs
+bool bIsCriticalHit;
+bool bIsBlocked;
+bool bIsDodged;
+float CriticalHitMultiplier;
+FVector HitLocation;
+FVector AttackDirection;
+
+// Usage in ability:
+FGameplayEffectContextHandle Context = ASC->MakeEffectContext();
+FRTSGameplayEffectContext* RTSContext = static_cast<FRTSGameplayEffectContext*>(Context.Get());
+RTSContext->SetDamageType(ERTSDamageType::Cut);
+RTSContext->SetTargetBodyPart(ERTSBodyPart::Chest);
+RTSContext->SetCriticalHit(true, 2.0f);
+```
+
+### RTSDamageExecution (UGameplayEffectExecutionCalculation)
+
+Calculates final damage using source and target attributes.
+
+```cpp
+// Formula:
+AttackPower = (BaseDamage + SourceMeleeDamage) * (1 + Strength/100)
+EffectiveDefense = TargetDefense * (1 + Toughness/100)
+FinalDamage = AttackPower - EffectiveDefense (min 1 if attack > 0)
+
+// Captures:
+Source: MeleeDamage, Strength
+Target: Defense, Toughness, Health
+```
+
+### Mod Magnitude Calculations (MMC)
+
+Calculate derived attributes from base stats.
+
+```cpp
+// RTSMaxHealthMMC:
+MaxHealth = 50 + (Toughness * 1.0)
+
+// RTSMaxStaminaMMC:
+MaxStamina = 50 + (Athletics * 1.0)
+
+// RTSMeleeDamageMMC:
+MeleeDamage = 5 + (Strength * 0.1) + (MeleeAttack * 0.2)
+```
+
+### FRTSGameplayTags (Native Tags)
+
+Type-safe gameplay tags. Access via `FRTSGameplayTags::Get()`.
+
+```cpp
+// Usage:
+const FRTSGameplayTags& Tags = FRTSGameplayTags::Get();
+EffectSpec.SetSetByCallerMagnitude(Tags.Data_Damage, 25.0f);
+
+// Categories:
+Tags.Ability_Attack_Melee       // Ability tags
+Tags.Cooldown_Attack_Melee      // Cooldown tags
+Tags.Damage_Type_Cut            // Damage type tags
+Tags.BodyPart_Chest             // Body part tags
+Tags.State_Dead                 // State tags
+Tags.Status_Debuff_Bleed        // Status effect tags
+Tags.Data_Damage                // SetByCaller tags
+Tags.Event_Hit_Critical         // Event tags
+Tags.Input_Attack               // Input tags
+Tags.GameplayCue_Damage_Hit     // GameplayCue tags
+```
+
+### RTSAttributeSet - Full Attribute List
+
+```cpp
+// VITAL (derived):
+Health, MaxHealth              // MaxHealth from Toughness
+Stamina, MaxStamina            // MaxStamina from Athletics
+
+// BASE STATS (train by doing, 0-100):
+Strength                       // Train: carrying, melee
+Toughness                      // Train: taking damage
+Dexterity                      // Train: attacking, crafting
+Athletics                      // Train: running
+
+// COMBAT SKILLS (train by fighting, 0-100):
+MeleeAttack                    // Train: landing hits
+MeleeDefense                   // Train: blocking
+Dodge                          // Train: dodging
+
+// DERIVED COMBAT:
+MeleeDamage                    // From Strength + MeleeAttack
+Defense                        // From armor + Toughness
+AttackSpeed                    // From Dexterity
+MovementSpeed                  // From Athletics
+
+// META (not replicated):
+IncomingDamage                 // For damage pipeline
+IncomingXP                     // For skill training
+```
+
+### Configuration Required
+
+Add to `Config/DefaultGame.ini`:
+
+```ini
+[/Script/GameplayAbilities.AbilitySystemGlobals]
+AbilitySystemGlobalsClassName="/Script/RTS.RTSAbilitySystemGlobals"
+```
+
+---
+
+## Phase 4: Body Part Health System (Kenshi-Style)
+
+### RTSBodyPartComponent
+
+Manages HP for each body part with Kenshi-style effects.
+
+```cpp
+// Body Parts:
+ERTSBodyPart::Head      // KO when <25%, death if destroyed
+ERTSBodyPart::Chest     // Main HP pool, death when depleted
+ERTSBodyPart::Stomach   // Affects healing rate
+ERTSBodyPart::LeftArm   // Combat penalty when damaged
+ERTSBodyPart::RightArm  // Combat penalty when damaged
+ERTSBodyPart::LeftLeg   // Movement penalty when damaged
+ERTSBodyPart::RightLeg  // Movement penalty when damaged
+
+// Key Functions:
+ApplyDamageToBodyPart(ERTSBodyPart, float Damage, ERTSDamageType, AActor* Causer)
+ApplyDamageRandom(float Damage, ERTSDamageType, AActor* Causer)
+HealBodyPart(ERTSBodyPart, float HealAmount)
+ApplyBandage(ERTSBodyPart) // Stops bleeding
+
+// State Queries:
+GetBodyPartHealthPercent(ERTSBodyPart) -> float (0-1)
+IsKnockedOut() -> bool
+IsDead() -> bool
+IsAnyPartBleeding() -> bool
+GetMovementPenalty() -> float (0.3-1.0)
+GetCombatPenalty() -> float (0.2-1.0)
+```
+
+### Body Part Effects
+
+| Body Part | Damage Mult | Effect when Damaged |
+|-----------|------------|---------------------|
+| Head | 2.0x | KO at <25% health |
+| Chest | 1.0x | Death at 0% |
+| Stomach | 1.2x | Reduced healing |
+| Arms | 0.75x | -50% melee damage, -30% attack speed |
+| Legs | 0.75x | -40% movement, -50% dodge |
+
+### Damage Types and Bleeding
+
+```cpp
+ERTSDamageType::Cut    // Causes bleeding (DoT)
+ERTSDamageType::Blunt  // Higher KO chance
+ERTSDamageType::Pierce // Armor penetration
+```
+
+### Status Effects (GameplayEffects)
+
+```cpp
+UGE_Bleeding          // Infinite, periodic damage
+UGE_KnockedOut        // Infinite, blocks all abilities
+UGE_Stunned           // 2 sec, blocks movement
+UGE_Recovering        // 10 sec after KO, -50% stats
+UGE_LimbDamaged_Arm   // -50% damage, -30% attack speed
+UGE_LimbDamaged_Leg   // -40% movement, -50% dodge
+UGE_Bandaged          // 60 sec, stops bleeding, slow heal
+```
+
+### KO/Death System
+
+```cpp
+// KO Conditions (unconscious, can recover):
+- Head health < 25%
+- Chest health < 10%
+
+// Death Conditions (permanent):
+- Chest health = 0
+- Head destroyed
+
+// Recovery:
+- KORecoveryTime = 30 seconds
+- Needs chest > 10% and head > 10% to wake
+- Recovering effect applied for 10 sec after waking
+```
+
+### Events (Delegates)
+
+```cpp
+OnBodyPartDamaged(ERTSBodyPart, float Damage, float NewHealth)
+OnBodyPartHealed(ERTSBodyPart, float NewHealth)
+OnBodyPartDestroyed(ERTSBodyPart)
+OnKnockedOut(ERTSBodyPart CausingPart)
+OnRecovered()
+OnBleedingChanged(ERTSBodyPart, bool bIsBleeding)
+```
+
+---
+
+## Phase 5: Faction & Building System
+
+### RTSFactionSubsystem (World Subsystem)
+
+Manages all factions and their relationships. Access via `GetWorld()->GetSubsystem<URTSFactionSubsystem>()`.
+
+```cpp
+// Get subsystem:
+URTSFactionSubsystem* FactionSub = URTSFactionSubsystem::GetFactionSubsystem(this);
+
+// Faction management:
+FactionSub->RegisterFaction(FactionInfo);
+FRTSFactionInfo Info = FactionSub->GetFactionInfo(FactionID);
+
+// Relationships:
+FactionSub->SetFactionRelation(FactionA, FactionB, ERTSFactionRelation::Hostile);
+ERTSFactionRelation Rel = FactionSub->GetFactionRelation(FactionA, FactionB);
+bool bHostile = FactionSub->AreFactionsHostile(FactionA, FactionB);
+
+// Reputation (-100 to +100):
+FactionSub->SetReputation(PlayerFaction, TargetFaction, 50);
+FactionSub->ModifyReputation(PlayerFaction, TargetFaction, -25); // After crime
+int32 Rep = FactionSub->GetReputation(PlayerFaction, TargetFaction);
+```
+
+### RTSFactionTypes
+
+```cpp
+// Relation types:
+ERTSFactionRelation::Neutral   // Default, no hostility
+ERTSFactionRelation::Friendly  // +25 to +74 reputation
+ERTSFactionRelation::Allied    // +75 to +100 reputation
+ERTSFactionRelation::Hostile   // -25 to -74 reputation
+ERTSFactionRelation::AtWar     // -75 to -100 reputation
+
+// Well-known faction IDs (RTSFactions namespace):
+RTSFactions::Player1 = 1      // Player factions 1-4
+RTSFactions::Bandits = 100    // NPC factions 100+
+RTSFactions::Traders = 101
+RTSFactions::Wildlife = 102
+RTSFactions::Slavers = 103
+RTSFactions::HolyNation = 104
+RTSFactions::Shek = 105
+RTSFactions::Hivers = 106
+RTSFactions::Skeletons = 107
+```
+
+### RTSFactionComponent
+
+Component that assigns an actor to a faction.
+
+```cpp
+// Add to any actor:
+UPROPERTY()
+URTSFactionComponent* FactionComponent;
+
+// Set faction:
+FactionComponent->SetFactionID(RTSFactions::Player1);
+
+// Check relations:
+bool bEnemy = FactionComponent->IsHostileTo(OtherActor);
+bool bFriend = FactionComponent->IsFriendlyTo(OtherActor);
+bool bCanAttack = FactionComponent->CanAttack(OtherActor);
+
+// Get faction color for UI:
+FLinearColor Color = FactionComponent->GetFactionColor();
+```
+
+### RTSBuildingBase
+
+Base class for all buildings.
+
+```cpp
+// Building states:
+ERTSBuildingState::Blueprint         // Placement preview
+ERTSBuildingState::UnderConstruction // Being built
+ERTSBuildingState::Operational       // Fully functional
+ERTSBuildingState::Damaged           // Below 30% health
+ERTSBuildingState::Destroyed         // Health = 0
+
+// Construction:
+Building->StartConstruction();
+Building->AddConstructionProgress(0.1f); // Workers add progress
+float Progress = Building->GetConstructionProgress();
+
+// Placement:
+Building->SetBlueprintMode(true);
+bool bValid = Building->IsPlacementValid();
+
+// Health:
+Building->ApplyDamage(50.0f, Attacker);
+Building->Repair(25.0f);
+float HP = Building->GetHealthPercent();
+```
+
+### RTSBuildingManager
+
+Manages building placement and tracking for a faction.
+
+```cpp
+// Start placement (creates preview):
+ARTSBuildingBase* Preview = BuildingManager->StartBuildingPlacement(BuildingClass);
+
+// Move preview with mouse...
+Preview->SetActorLocation(MouseWorldLocation);
+
+// Confirm or cancel:
+if (BuildingManager->CanPlaceBuilding(Preview))
+{
+    BuildingManager->ConfirmBuildingPlacement(Preview); // Pays resources
+}
+else
+{
+    BuildingManager->CancelBuildingPlacement(Preview);
+}
+
+// Query buildings:
+TArray<ARTSBuildingBase*> Constructions = BuildingManager->GetBuildingsUnderConstruction();
+TArray<ARTSBuildingBase*> Operational = BuildingManager->GetOperationalBuildings();
+ARTSBuildingBase* Nearest = BuildingManager->GetNearestBuilding(Location);
+```
+
+### RTSResourceComponent
+
+Component for resource storage (buildings, characters, resource nodes).
+
+```cpp
+// Storage mode:
+ResourceComp->AddResource(ERTSResourceType::Iron, 100);
+ResourceComp->RemoveResource(ERTSResourceType::Iron, 50);
+int32 Amount = ResourceComp->GetResourceAmount(ERTSResourceType::Iron);
+int32 Space = ResourceComp->GetAvailableSpace(ERTSResourceType::Iron);
+
+// Check affordability:
+TArray<FRTSResourceCost> Costs;
+Costs.Add(FRTSResourceCost(ERTSResourceType::Iron, 100));
+Costs.Add(FRTSResourceCost(ERTSResourceType::Wood, 50));
+
+if (ResourceComp->CanAfford(Costs))
+{
+    ResourceComp->PayCosts(Costs);
+}
+
+// Resource node mode (for mining):
+ResourceComp->bIsResourceNode = true;
+ResourceComp->NodeResourceType = ERTSResourceType::Iron;
+ResourceComp->NodeInitialAmount = 10000;
+int32 Extracted = ResourceComp->ExtractResource(10);
+bool bDepleted = ResourceComp->IsDepleted();
+```
+
+### ERTSResourceType
+
+```cpp
+ERTSResourceType::Iron              // Metal ore
+ERTSResourceType::Copper            // Metal ore
+ERTSResourceType::Stone             // Building material
+ERTSResourceType::Wood              // Building material
+ERTSResourceType::Food              // Character sustenance
+ERTSResourceType::Water             // Character sustenance
+ERTSResourceType::Fuel              // Power generation
+ERTSResourceType::BuildingMaterials // Processed materials
+ERTSResourceType::Cats              // Currency
+```
+
+### RTSResourceManager
+
+Global resource management for a faction.
+
+```cpp
+// Get global totals across all storage:
+int32 TotalIron = ResourceManager->GetGlobalResourceAmount(ERTSResourceType::Iron);
+int32 TotalCapacity = ResourceManager->GetGlobalResourceCapacity(ERTSResourceType::Iron);
+
+// Global transactions:
+if (ResourceManager->CanAffordGlobal(Costs))
+{
+    ResourceManager->PayCostsGlobal(Costs); // Deducts from any storage
+}
+
+// Transfer between components:
+ResourceManager->TransferResource(FromComp, ToComp, ERTSResourceType::Iron, 100);
+```
+
+### AI Faction Integration
+
+RTSAIController now uses factions for enemy detection.
+
+```cpp
+// In RTSAIController:
+bool ARTSAIController::IsEnemy(AActor* OtherActor) const
+{
+    URTSFactionComponent* OurFaction = GetPawn()->FindComponentByClass<URTSFactionComponent>();
+    return OurFaction && OurFaction->IsHostileTo(OtherActor);
+}
+
+// FindNearestEnemy() now only returns actors hostile to us
+// Auto-attack only targets enemies based on faction relations
+```
+
+### Faction Gameplay Tags
+
+```cpp
+const FRTSGameplayTags& Tags = FRTSGameplayTags::Get();
+
+// Faction tags:
+Tags.Faction                  // Base faction tag
+Tags.Faction_Player           // Player faction
+Tags.Faction_Bandits          // Bandits
+Tags.Faction_Traders          // Traders Guild
+Tags.Faction_HolyNation       // Holy Nation
+Tags.Faction_Shek             // Shek Kingdom
+
+// Building tags:
+Tags.Building_Production_Farm
+Tags.Building_Defense_Tower
+Tags.Building_Storage
+
+// Resource tags:
+Tags.Resource_Iron
+Tags.Resource_Food
+Tags.Resource_Currency
+```
+
+---
+
+## GAS Workflow
+
+### Creating a New Ability
+
+1. Create header in `Public/GAS/Abilities/`
+2. Inherit from `URTSGameplayAbility`
+3. Override `ActivateAbility()` and `CanActivateAbility()`
+4. Add to character's `DefaultAbilities` array
+
+```cpp
+UCLASS()
+class UGA_MyAbility : public URTSGameplayAbility
+{
+    GENERATED_BODY()
+    
+    virtual void ActivateAbility(...) override;
+    virtual bool CanActivateAbility(...) const override;
+};
+```
+
+### Creating a New GameplayEffect
+
+1. Create in `Public/GAS/Effects/` or as Blueprint
+2. Set DurationPolicy (Instant, Duration, Infinite)
+3. Add Modifiers for attribute changes
+4. Use SetByCaller for dynamic values
+
+```cpp
+// For damage:
+FSetByCallerFloat SetByCaller;
+SetByCaller.DataTag = FGameplayTag::RequestGameplayTag("Data.Damage");
+```
+
+### Adding New Attributes
+
+1. Add to `RTSAttributeSet.h`:
+   - UPROPERTY with ReplicatedUsing
+   - ATTRIBUTE_ACCESSORS macro
+   - OnRep function
+
+2. Implement in `RTSAttributeSet.cpp`:
+   - Add to GetLifetimeReplicatedProps
+   - Implement OnRep function
+   - Handle in PreAttributeChange/PostGameplayEffectExecute
+
+---
+
+## Multiplayer Architecture
+
+### Replication Flow
+
+```
+Server:
+  ARTSGameMode (Server only)
+    └── Spawns players, manages game state
+  
+  ARTSGameState (Replicated to all)
+    └── Global game data (match time, etc.)
+  
+  ARTSPlayerState (Replicated per player)
+    └── Player data, ASC for persistent attributes
+
+Client:
+  ARTSPlayerController (Local + Server proxy)
+    └── Input handling, commands
+  
+  ARTSCameraManager (Local only)
+    └── Camera movement, view
+  
+  ARTSCharacterBase (Replicated)
+    └── Units with their own ASC
+```
+
+### RPC Guidelines
+
+```cpp
+// Client -> Server (Commands)
+UFUNCTION(Server, Reliable)
+void ServerMoveUnits(const TArray<ARTSCharacterBase*>& Units, FVector Location);
+
+// Server -> Client (Events)
+UFUNCTION(Client, Reliable)
+void ClientNotifyDamage(float Amount);
+
+// Multicast (All clients)
+UFUNCTION(NetMulticast, Unreliable)
+void MulticastPlayEffect(FVector Location);
+```
+
+---
+
+## Common Tasks
+
+### Spawn a Unit
+
+```cpp
+// In GameMode or spawner actor (Server only)
+FActorSpawnParameters Params;
+Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+
+ARTSCharacterBase* Unit = GetWorld()->SpawnActor<ARTSCharacterBase>(
+    UnitClass, SpawnLocation, SpawnRotation, Params);
+```
+
+### Apply Damage
+
+```cpp
+// Using the damage effect
+ARTSCharacterBase* Target = ...;
+Target->ApplyDamage(25.0f, this);
+
+// Or via ability
+ApplyEffectToTarget(Target, DamageEffect, 1.0f);
+```
+
+### Check Attributes
+
+```cpp
+ARTSCharacterBase* Character = ...;
+float HP = Character->GetHealth();
+float Percent = Character->GetHealthPercent();
+bool bAlive = Character->IsAlive();
+```
+
+---
+
+## Debugging
+
+### GAS Debugging
+
+1. Enable GAS debug: `showdebug abilitysystem`
+2. View attributes: `AbilitySystem.Debug.AttributeValues`
+3. Log abilities: Add `UE_LOG` in ability activation
+
+### Network Debugging
+
+1. Use `stat net` for network stats
+2. Check replication with `net.replicatealiases 1`
+3. Test with PIE: 2 players, one as Listen Server
+
+### Common Issues
+
+1. **Attributes not replicating**: Check `DOREPLIFETIME` and `OnRep` functions
+2. **Abilities not activating**: Verify tags, costs, and `CommitAbility`
+3. **Commands not working in MP**: Ensure Server RPC is called
+
+---
+
+## Future Expansion
+
+### Planned Systems (Not yet implemented)
+
+- [ ] Squad selection (box select multiple units)
+- [ ] Skill progression (Kenshi-style learning by doing)
+- [ ] Base building
+- [ ] AI behavior trees
+- [ ] Inventory system
+- [ ] Faction system
+
+### Adding New Features
+
+1. Create new folder in Public/Private if needed
+2. Follow existing naming conventions
+3. Consider multiplayer from the start (replication)
+4. Use GAS for any ability/attribute systems
+5. Document new systems in this file
+
+---
+
+## References & Learning Resources
+
+### GAS Reference Project
+
+**Aura - Gameplay Ability System Course**
+- Repository: https://github.com/DruidMech/GameplayAbilitySystem_Aura
+- Excellent reference for GAS architecture and best practices
+- Features: Complete RPG with abilities, attributes, UI integration
+
+Key patterns from Aura to study:
+- `AuraAbilitySystemComponent` - Custom ASC setup
+- `AuraAttributeSet` - Attribute organization
+- `AuraGameplayAbility` - Base ability class
+- Ability activation and prediction
+- Effect application and damage calculation
+- UI binding with GAS
+
+### Useful Documentation
+
+- [Unreal GAS Documentation](https://docs.unrealengine.com/5.4/en-US/gameplay-ability-system-for-unreal-engine/)
+- [GAS Documentation by tranek](https://github.com/tranek/GASDocumentation)
+- [Unreal Multiplayer Framework](https://docs.unrealengine.com/5.4/en-US/networking-and-multiplayer-in-unreal-engine/)
+
+### Key Concepts from Aura to Apply
+
+1. **Attribute Initialization**: Use GameplayEffects to set initial values
+2. **Damage Calculation**: Meta attributes + PostGameplayEffectExecute
+3. **Ability Costs**: Define costs as GameplayEffects
+4. **Cooldowns**: Use gameplay tags for cooldown tracking
+5. **Prediction**: LocalPredicted for responsive combat
+
+---
+
+## Kenshi Game Reference
+
+**Wiki**: https://kenshi.fandom.com/wiki/Kenshi_Wiki
+
+Kenshi é um RPG de mundo aberto com controle de esquadrão e construção de bases.
+Use a wiki como referência para implementar mecânicas autênticas ao estilo Kenshi.
+
+### Mecânicas Core do Kenshi
+
+#### Sistema de Estatísticas (Statistics)
+Referência: https://kenshi.fandom.com/wiki/Statistics
+
+| Categoria | Stats | Como treina |
+|-----------|-------|-------------|
+| **Combat** | Melee Attack, Melee Defense, Dodge, Martial Arts | Lutando |
+| **Strength** | Strength | Carregando peso, lutando |
+| **Athletics** | Athletics | Correndo |
+| **Toughness** | Toughness | Levando dano, caindo |
+| **Dexterity** | Dexterity | Atacando com armas |
+| **Perception** | Perception | Usando crossbows |
+| **Stealth** | Stealth, Assassination, Thievery, Lockpicking | Praticando |
+| **Science** | Science, Engineering, Robotics, Medic | Praticando |
+| **Trade** | Farming, Cooking, Labouring | Trabalhando |
+
+**Implementação GAS sugerida:**
+- Cada stat como GameplayAttribute
+- XP gain via GameplayEffects ao realizar ações
+- Level up automático ao atingir thresholds
+
+#### Sistema de Saúde (Health System)
+Referência: https://kenshi.fandom.com/wiki/Health
+
+Kenshi tem sistema de dano por partes do corpo:
+- **Head** - KO se muito danificado
+- **Chest** - Morte se chegar a 0
+- **Stomach** - Afeta fome/healing
+- **Left/Right Arm** - Afeta combate
+- **Left/Right Leg** - Afeta movimento
+
+**Estados de ferimento:**
+- Healthy → Hurt → Badly Hurt → Critical → Dying/Dead
+- Bleeding (perda contínua de HP)
+- Recovery (healing lento quando em segurança)
+
+#### Sistema de Combate
+Referência: https://kenshi.fandom.com/wiki/Combat_Strategies
+
+- **Tipos de armas**: Katanas, Sabres, Hackers, Heavy, Blunt, Polearms
+- **Cada arma** tem: Damage (Cut/Blunt), Attack Speed, Defense bonus
+- **Combat** é semi-automático - personagens lutam sozinhos
+- **Block/Dodge** calculado por stats
+
+#### Raças (Races)
+Referência: https://kenshi.fandom.com/wiki/Races
+
+| Raça | Características |
+|------|-----------------|
+| **Human** | Balanceado, aceito em mais lugares |
+| **Shek** | +Combat stats, -Science, orgulhosos guerreiros |
+| **Hive** | Workers (fracos), Soldiers (fortes), Princes (líderes) |
+| **Skeleton** | Não precisa comer, não sangra, repair ao invés de heal |
+
+#### Facções (Factions)
+Referência: https://kenshi.fandom.com/wiki/Factions
+
+- Sistema de **reputação** por facção (-100 a +100)
+- **Aliados/Inimigos** afetam quem ataca quem
+- **World States** - ações do jogador mudam o mundo
+
+### Roadmap de Features Kenshi-Style
+
+**Fase 1 (Completa - MVP):**
+- [x] Sistema de atributos básico (HP, Stamina)
+- [x] Combate corpo-a-corpo com GAS
+- [x] Câmera RTS
+- [x] Multiplayer básico
+
+**Fase 2 (Completa - Esquadrões):**
+- [x] Seleção múltipla (box select) - RTSSelectionBox
+- [x] Componente de seleção visual - RTSSelectionComponent
+- [x] Comandos de grupo - RTSSquadManager
+- [x] Formações - RTSFormationManager (Line, Column, Wedge, Box, Circle, Staggered)
+- [x] AI Controller - RTSAIController (move, attack, follow, patrol)
+
+**Fase 3 (Completa - GAS Avançado + Stats Kenshi):**
+- [x] FGameplayEffectContext customizado (dano, crítico, body parts)
+- [x] UGameplayEffectExecutionCalculation para dano (RTSDamageExecution)
+- [x] UGameplayModMagnitudeCalculation para stats derivados (MMCs)
+- [x] FGameplayAbilityTargetData customizado (single, multi, location)
+- [x] Native Gameplay Tags (FRTSGameplayTags)
+- [x] Atributos Kenshi: Strength, Toughness, Dexterity, Athletics
+- [x] Combat Skills: MeleeAttack, MeleeDefense, Dodge
+- [x] Sistema de XP por uso (Toughness ao tomar dano)
+
+**Fase 4 (Completa - Saúde por Partes do Corpo):**
+- [x] RTSBodyPartComponent com HP para cada parte
+- [x] Sistema de Bleeding (DoT, bandaging)
+- [x] Sistema de KO e Recovery
+- [x] Efeitos de partes danificadas (movement, combat penalty)
+- [x] GameplayEffects de status (Bleeding, KO, Stunned, Recovering)
+
+**Fase 5 (Completa - Facções e Construção):**
+- [x] Sistema de Facções - RTSFactionSubsystem, RTSFactionComponent
+- [x] Sistema de Reputação (-100 a +100)
+- [x] Relações entre facções (Allied, Friendly, Neutral, Hostile, AtWar)
+- [x] Sistema de Construção - RTSBuildingBase, RTSBuildingManager
+- [x] Sistema de Recursos - RTSResourceComponent, RTSResourceManager
+- [x] Integração AI com facções (detecção de inimigos)
+- [x] Gameplay Tags para facções, buildings, recursos
+
+**Fase 6 (Completa - Jobs, Produção e Comércio):**
+- [x] RTSJobComponent - Sistema de jobs automático
+- [x] RTSJobTypes - Tipos de trabalho (Mining, Farming, Hauling, Crafting, etc.)
+- [x] RTSWorkstationComponent - Sistema de produção/crafting
+- [x] RTSTradeComponent - Sistema de comércio entre facções
+- [x] Behavior Tree Tasks (FindWorkplace, DoWork, FindStorage, StoreResources)
+
+**Fase 7 (Próxima - Inventário e Equipamentos):**
+- [ ] Sistema de inventário por personagem
+- [ ] Equipamentos e armas
+- [ ] Qualidade de itens
+- [ ] Loot de inimigos
+
+---
+
+## Data-Driven System
+
+O projeto usa **Data Assets** para facilitar balanceamento sem recompilar código.
+
+### Estrutura de Pastas (Content)
+
+```
+Content/
+└── Data/
+    ├── Factions/           # RTSFactionDataAsset
+    │   ├── DA_Faction_Bandits.uasset
+    │   ├── DA_Faction_Traders.uasset
+    │   └── DA_Faction_Player.uasset
+    ├── Buildings/          # RTSBuildingDataAsset
+    │   ├── DA_Building_Farm.uasset
+    │   ├── DA_Building_Mine.uasset
+    │   └── DA_Building_Storage.uasset
+    ├── Resources/          # RTSResourceDataAsset
+    │   ├── DA_Resource_Iron.uasset
+    │   ├── DA_Resource_Food.uasset
+    │   └── DA_Resource_Cats.uasset
+    ├── Characters/         # RTSCharacterDataAsset
+    │   ├── DA_Character_Human.uasset
+    │   ├── DA_Character_Shek.uasset
+    │   └── DA_Character_Skeleton.uasset
+    └── Config/             # RTSCombatConfigDataAsset
+        └── DA_CombatConfig_Default.uasset
+```
+
+### Criando Data Assets
+
+No Editor:
+1. Right-click em Content Browser
+2. Miscellaneous → Data Asset
+3. Selecione o tipo (RTSFactionDataAsset, etc.)
+4. Nomeie com prefixo DA_ (ex: DA_Faction_Bandits)
+5. Coloque na pasta correspondente
+
+### RTSDataSubsystem
+
+Subsystem que carrega e gerencia todos os Data Assets.
+
+```cpp
+// Acessar em qualquer lugar:
+URTSDataSubsystem* DataSub = URTSDataSubsystem::GetDataSubsystem(this);
+
+// Factions:
+TArray<URTSFactionDataAsset*> AllFactions = DataSub->GetAllFactions();
+URTSFactionDataAsset* Bandits = DataSub->GetFaction(RTSFactions::Bandits);
+
+// Buildings:
+TArray<URTSBuildingDataAsset*> ProductionBuildings = 
+    DataSub->GetBuildingsByCategory(ERTSBuildingCategory::Production);
+URTSBuildingDataAsset* Farm = DataSub->GetBuilding(FName("Farm"));
+
+// Resources:
+URTSResourceDataAsset* IronData = DataSub->GetResource(ERTSResourceType::Iron);
+
+// Characters:
+TArray<URTSCharacterDataAsset*> ShekChars = 
+    DataSub->GetCharactersByRace(ERTSCharacterRace::Shek);
+
+// Combat Config (balanceamento global):
+URTSCombatConfigDataAsset* Combat = DataSub->GetCombatConfig();
+float CritChance = Combat->BaseCritChance;
+FRTSDamageTypeConfig CutDmg = Combat->GetDamageTypeConfig(ERTSDamageType::Cut);
+```
+
+### RTSFactionDataAsset
+
+Define uma facção completa.
+
+```cpp
+// Propriedades principais:
+int32 FactionID;              // ID único
+FText DisplayName;            // Nome no UI
+FLinearColor PrimaryColor;    // Cor da facção
+bool bIsPlayerFaction;        // É jogador?
+bool bCanTrade;               // Pode comerciar?
+
+// Relacionamentos default:
+TArray<FRTSFactionRelationshipEntry> DefaultRelationships;
+
+// Thresholds de reputação customizáveis:
+int32 AlliedThreshold = 75;   // Reputação para ser aliado
+int32 HostileThreshold = -25; // Reputação para ser hostil
+```
+
+### RTSBuildingDataAsset
+
+Define um tipo de construção.
+
+```cpp
+// Stats editáveis no Editor:
+float MaxHealth = 1000.0f;
+float BuildTime = 60.0f;
+TArray<FRTSResourceCost> BuildCosts;
+
+// Visual:
+TSoftObjectPtr<UStaticMesh> BuildingMesh;
+TSoftObjectPtr<UMaterialInterface> OperationalMaterial;
+
+// Placement:
+FVector BuildingSize;
+bool bRequiresFlatGround;
+
+// Requirements:
+TArray<FName> RequiredResearch;
+TArray<FName> RequiredBuildings;
+```
+
+### RTSResourceDataAsset
+
+Define um tipo de recurso.
+
+```cpp
+// Economia:
+int32 BaseValue = 1;          // Valor em Cats
+float WeightPerUnit = 1.0f;   // Peso para encumbrance
+int32 MaxStackSize = 100;
+
+// Gathering:
+float GatherTime = 2.0f;
+FName RequiredTool;
+FName GatheringSkill;         // Para XP
+
+// Processing:
+bool bCanBeProcessed;
+ERTSResourceType ProcessedInto;
+int32 UnitsPerProcessed;
+```
+
+### RTSCharacterDataAsset
+
+Define um template de personagem.
+
+```cpp
+// Stats base (editáveis):
+FRTSBaseStats BaseStats;
+  - float BaseHealth = 100.0f;
+  - float Strength = 10.0f;
+  - float MeleeAttack = 10.0f;
+  - ... (todos os atributos)
+
+// Bônus raciais:
+FRTSRaceBonuses RaceBonuses;
+  - float HealthMultiplier = 1.0f;
+  - float CombatXPMultiplier = 1.0f;
+  - bool bCanBleed = true;
+  - bool bNeedsFood = true;
+
+// Randomização:
+float StatRandomization = 0.1f; // ±10% nos stats
+
+// AI:
+float DetectionRange = 800.0f;
+bool bAutoAttack = true;
+```
+
+### RTSCombatConfigDataAsset
+
+Configuração global de combate para balanceamento.
+
+```cpp
+// Damage calculation:
+float BaseDamageMultiplier = 1.0f;
+float StrengthDamageScale = 0.01f;    // 1% per Strength point
+float MinimumDamage = 1.0f;
+
+// Defense:
+float ToughnessDefenseScale = 0.01f;
+float MaxDefenseReduction = 0.9f;     // Max 90% reduction
+
+// Critical hits:
+float BaseCritChance = 0.05f;         // 5% base
+float CritDamageMultiplier = 2.0f;    // 2x damage
+
+// Blocking:
+float BaseBlockChance = 0.1f;
+float BlockDamageReduction = 0.7f;    // 70% blocked
+
+// Dodging:
+float BaseDodgeChance = 0.05f;
+float DodgeSkillScale = 0.005f;
+
+// KO/Death:
+float KODuration = 30.0f;
+float ChestKOThreshold = 0.1f;
+float HeadKOThreshold = 0.25f;
+
+// Per-damage-type config:
+TArray<FRTSDamageTypeConfig> DamageTypeConfigs;
+  - Cut: bleeding, no armor pen
+  - Blunt: KO bonus, some armor pen
+  - Pierce: high armor pen, bleeding
+
+// Per-body-part config:
+TArray<FRTSBodyPartConfig> BodyPartConfigs;
+  - Head: 2x damage, KO at 25%
+  - Chest: 1x damage, fatal if destroyed
+  - Arms: combat penalty when damaged
+  - Legs: movement penalty when damaged
+```
+
+### Configuração Necessária (DefaultGame.ini)
+
+Já adicionado automaticamente:
+
+```ini
+[/Script/Engine.AssetManagerSettings]
++PrimaryAssetTypesToScan=(PrimaryAssetType="RTSFaction",AssetBaseClass=/Script/RTS.RTSFactionDataAsset,...)
++PrimaryAssetTypesToScan=(PrimaryAssetType="RTSBuilding",AssetBaseClass=/Script/RTS.RTSBuildingDataAsset,...)
++PrimaryAssetTypesToScan=(PrimaryAssetType="RTSResource",AssetBaseClass=/Script/RTS.RTSResourceDataAsset,...)
++PrimaryAssetTypesToScan=(PrimaryAssetType="RTSCharacter",AssetBaseClass=/Script/RTS.RTSCharacterDataAsset,...)
++PrimaryAssetTypesToScan=(PrimaryAssetType="RTSCombatConfig",AssetBaseClass=/Script/RTS.RTSCombatConfigDataAsset,...)
+```
+
+### Workflow de Balanceamento
+
+1. **Criar Data Asset** no Editor
+2. **Ajustar valores** nas propriedades expostas
+3. **Salvar** - mudanças são instantâneas (hot reload)
+4. **Testar** - não precisa recompilar
+
+### Dicas
+
+- Use **soft references** (`TSoftObjectPtr`) para assets pesados (meshes, textures)
+- **Categorize** buildings e resources para UI organizada
+- Configure **DamageTypeConfigs** para balancear tipos de armas
+- Ajuste **BodyPartConfigs** para balancear combate por partes do corpo
+- Use **StatRandomization** para variedade em NPCs
+
+---
+
+## Phase 6: Jobs, Production & Trade System
+
+### RTSJobComponent
+
+Manages automatic jobs for characters.
+
+```cpp
+// Add to character:
+UPROPERTY()
+URTSJobComponent* JobComponent;
+
+// Job types:
+ERTSJobType::Mining      // Extract ore from mines
+ERTSJobType::Farming     // Harvest food
+ERTSJobType::Woodcutting // Cut trees
+ERTSJobType::Hauling     // Move resources
+ERTSJobType::Crafting    // Work at workshop
+ERTSJobType::Building    // Construct buildings
+ERTSJobType::Healing     // Heal injured
+
+// Set priorities per character:
+JobComponent->SetJobPriority(ERTSJobType::Mining, ERTSJobPriority::High);
+JobComponent->SetJobPriority(ERTSJobType::Hauling, ERTSJobPriority::Normal);
+JobComponent->SetJobPriority(ERTSJobType::Farming, ERTSJobPriority::Disabled);
+
+// Enable auto-work:
+JobComponent->SetAutoWork(true);  // Will find jobs automatically
+JobComponent->MaxCarryCapacity = 10;  // Resources before storing
+
+// Manual job assignment:
+FRTSJobAssignment Job;
+Job.JobType = ERTSJobType::Mining;
+Job.Workplace = MineActor;
+Job.StorageTarget = StorageBuilding;
+JobComponent->AssignJob(Job);
+
+// Events:
+OnJobStateChanged(ERTSJobType, ERTSJobState)
+OnJobProgress(ERTSJobType, float Progress)
+OnJobCompleted(ERTSJobType, ERTSResourceType, int32 Amount)
+```
+
+### RTSWorkstationComponent
+
+Enables production/crafting at buildings.
+
+```cpp
+// Setup recipes:
+FRTSRecipe Recipe;
+Recipe.RecipeID = FName("IronBar");
+Recipe.DisplayName = FText::FromString("Iron Bar");
+Recipe.Inputs.Add(FRTSResourceCost(ERTSResourceType::Iron, 2));
+Recipe.OutputType = ERTSResourceType::BuildingMaterials;
+Recipe.OutputAmount = 1;
+Recipe.CraftTime = 10.0f;  // 10 seconds
+Recipe.SkillXPReward = 5.0f;
+Workstation->AvailableRecipes.Add(Recipe);
+
+// Queue crafting:
+Workstation->QueueRecipe(FName("IronBar"), 10);  // Make 10
+
+// Assign workers for faster crafting:
+Workstation->AssignWorker(Character);
+Workstation->MaxWorkers = 4;
+Workstation->WorkSpeedMultiplier = 1.0f;  // Base speed
+
+// Auto-craft when materials available:
+Workstation->bAutoCraft = true;
+Workstation->AutoCraftRecipeID = FName("IronBar");
+
+// Events:
+OnCraftingStarted(FName RecipeID, int32 Quantity)
+OnCraftingProgress(FName RecipeID, float Progress, int32 Remaining)
+OnCraftingCompleted(FName RecipeID, ERTSResourceType, int32 Amount)
+```
+
+### RTSTradeComponent
+
+Enables trading with traders/shops.
+
+```cpp
+// Setup trade offers:
+Trader->AddSellOffer(ERTSResourceType::Food, 100, 5);  // Selling 100 food at 5 Cats each
+Trader->AddBuyOffer(ERTSResourceType::Iron, 50, 3);   // Buying up to 50 iron at 3 Cats each
+
+// Configure pricing:
+Trader->BuyPriceMarkup = 1.2f;     // 20% markup when buying from trader
+Trader->SellPriceMarkdown = 0.8f;  // 80% of value when selling to trader
+Trader->ReputationPriceScale = -0.1f;  // 10% discount per +100 rep
+
+// Execute trades:
+int32 Cost = Trader->GetBuyPrice(ERTSResourceType::Food, 10);
+if (Trader->CanTradeWith(Player))
+{
+    Trader->BuyFrom(Player, ERTSResourceType::Food, 10);  // Player buys from trader
+    Trader->SellTo(Player, ERTSResourceType::Iron, 5);    // Player sells to trader
+}
+
+// Auto-restock:
+Trader->RestockInterval = 300.0f;  // Restock every 5 minutes
+
+// Events:
+OnTradeOffersChanged(TArray<FRTSTradeOffer>)
+OnTradeCompleted(FRTSTradeTransaction)
+```
+
+### Behavior Tree Tasks
+
+Custom BT tasks for worker AI:
+
+```cpp
+// Available tasks:
+URTSBTTask_FindWorkplace   // Find nearest workplace for job type
+URTSBTTask_DoWork          // Perform work at workplace
+URTSBTTask_FindStorage     // Find storage for resource type
+URTSBTTask_StoreResources  // Store carried resources
+
+// Example BT structure:
+Selector
+├── Sequence (Has Resources to Store)
+│   ├── BTTask_FindStorage (StorageKey)
+│   ├── BTTask_MoveTo (StorageKey)
+│   └── BTTask_StoreResources
+└── Sequence (Find Work)
+    ├── BTTask_FindWorkplace (WorkplaceKey)
+    ├── BTTask_MoveTo (WorkplaceKey)
+    └── BTTask_DoWork
+```
+
+### Job Workflow
+
+```
+Character Idle
+    ↓
+FindBestJob() - Check priorities, find workplace
+    ↓
+MovingToWork - Navigate to workplace
+    ↓
+Working - Extract resources, progress bar
+    ↓
+[Max Carry or Depleted]
+    ↓
+MovingToStorage - Navigate to storage
+    ↓
+Storing - Deposit resources
+    ↓
+Back to Work or Find New Job
+```
+
+### Module Structure
+
+```
+Public/
+├── Jobs/
+│   └── RTSJobTypes.h              # Job enums and structs
+├── Components/
+│   ├── RTSJobComponent.h          # Character job management
+│   ├── RTSWorkstationComponent.h  # Production/crafting
+│   └── RTSTradeComponent.h        # Trading system
+└── AI/
+    └── Tasks/
+        ├── RTSBTTask_FindWorkplace.h
+        ├── RTSBTTask_DoWork.h
+        ├── RTSBTTask_FindStorage.h
+        └── RTSBTTask_StoreResources.h
+```
+
+
