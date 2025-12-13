@@ -42,6 +42,14 @@ ARTSCharacterBase::ARTSCharacterBase()
 		Movement->RotationRate = FRotator(0.0f, 500.0f, 0.0f);
 		Movement->bConstrainToPlane = true;
 		Movement->bSnapToPlaneAtStart = true;
+		
+		// Set reasonable movement speed for RTS (Kenshi-style: ~300-400 units/sec)
+		// Default Unreal is 600, which is too fast for RTS
+		Movement->MaxWalkSpeed = 350.0f;
+		
+		// Smooth acceleration/deceleration
+		Movement->BrakingDecelerationWalking = 2048.0f;
+		Movement->GroundFriction = 8.0f;
 	}
 
 	// Don't use controller rotation
@@ -63,6 +71,13 @@ void ARTSCharacterBase::BeginPlay()
 
 	// Initialize ability system
 	InitializeAbilitySystem();
+	
+	// Server: Apply default effects if not already applied (in case PossessedBy wasn't called)
+	if (HasAuthority() && !bAbilitySystemInitialized)
+	{
+		GrantDefaultAbilities();
+		ApplyDefaultEffects();
+	}
 }
 
 void ARTSCharacterBase::PossessedBy(AController* NewController)
@@ -125,9 +140,13 @@ void ARTSCharacterBase::ApplyDefaultEffects()
 {
 	if (!HasAuthority() || !AbilitySystemComponent)
 	{
+		UE_LOG(LogTemp, Warning, TEXT("ApplyDefaultEffects: No authority or no ASC. HasAuthority: %s, ASC: %s"), 
+			HasAuthority() ? TEXT("Yes") : TEXT("No"),
+			AbilitySystemComponent ? TEXT("Yes") : TEXT("No"));
 		return;
 	}
 
+	UE_LOG(LogTemp, Log, TEXT("ApplyDefaultEffects: Applying %d effects"), DefaultEffects.Num());
 	AbilitySystemComponent->ApplyInitialEffects(DefaultEffects);
 }
 

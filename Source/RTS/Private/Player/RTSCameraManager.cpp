@@ -35,6 +35,7 @@ ARTSCameraManager::ARTSCameraManager()
 	// Initialize targets
 	TargetZoom = DefaultZoom;
 	TargetYaw = 0.0f;
+	bIsRotating = false;
 
 	// Don't rotate when controller rotates
 	bUseControllerRotationPitch = false;
@@ -84,10 +85,19 @@ void ARTSCameraManager::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 			EnhancedInputComponent->BindAction(ZoomAction, ETriggerEvent::Triggered, this, &ARTSCameraManager::HandleZoom);
 		}
 
-		// Rotate
+		// Rotate (middle mouse drag - Kenshi style)
+		// Use Started/Completed to track when button is held
 		if (RotateAction)
 		{
-			EnhancedInputComponent->BindAction(RotateAction, ETriggerEvent::Triggered, this, &ARTSCameraManager::HandleRotate);
+			EnhancedInputComponent->BindAction(RotateAction, ETriggerEvent::Started, this, &ARTSCameraManager::HandleRotateStart);
+			EnhancedInputComponent->BindAction(RotateAction, ETriggerEvent::Completed, this, &ARTSCameraManager::HandleRotateEnd);
+		}
+
+		// Rotate (Ctrl + mouse drag - Kenshi alternative)
+		if (CtrlRotateAction && bEnableCtrlRotation)
+		{
+			EnhancedInputComponent->BindAction(CtrlRotateAction, ETriggerEvent::Started, this, &ARTSCameraManager::HandleCtrlRotateStart);
+			EnhancedInputComponent->BindAction(CtrlRotateAction, ETriggerEvent::Completed, this, &ARTSCameraManager::HandleCtrlRotateEnd);
 		}
 
 		// Fast move
@@ -106,6 +116,7 @@ void ARTSCameraManager::Tick(float DeltaTime)
 	ProcessEdgeScrolling(DeltaTime);
 	ProcessMovement(DeltaTime);
 	ProcessZoom(DeltaTime);
+	ProcessRotation(DeltaTime);
 }
 
 void ARTSCameraManager::HandleMove(const FInputActionValue& Value)
@@ -119,13 +130,40 @@ void ARTSCameraManager::HandleZoom(const FInputActionValue& Value)
 	TargetZoom = FMath::Clamp(TargetZoom - (ZoomValue * ZoomStep), MinZoom, MaxZoom);
 }
 
-void ARTSCameraManager::HandleRotate(const FInputActionValue& Value)
+void ARTSCameraManager::HandleRotateStart(const FInputActionValue& Value)
 {
 	if (bEnableRotation)
 	{
-		float RotateValue = Value.Get<float>();
-		TargetYaw += RotateValue * RotationSpeed * GetWorld()->GetDeltaSeconds();
+		bIsRotating = true;
+		// Store initial mouse position for delta calculation
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			PC->GetMousePosition(LastRotateMouseX, LastRotateMouseY);
+		}
 	}
+}
+
+void ARTSCameraManager::HandleRotateEnd(const FInputActionValue& Value)
+{
+	bIsRotating = false;
+}
+
+void ARTSCameraManager::HandleCtrlRotateStart(const FInputActionValue& Value)
+{
+	if (bEnableRotation && bEnableCtrlRotation)
+	{
+		bIsRotating = true;
+		// Store initial mouse position for delta calculation
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			PC->GetMousePosition(LastRotateMouseX, LastRotateMouseY);
+		}
+	}
+}
+
+void ARTSCameraManager::HandleCtrlRotateEnd(const FInputActionValue& Value)
+{
+	bIsRotating = false;
 }
 
 void ARTSCameraManager::HandleFastMove(const FInputActionValue& Value)
@@ -228,6 +266,37 @@ void ARTSCameraManager::ProcessZoom(float DeltaTime)
 	float CurrentZoom = CameraBoom->TargetArmLength;
 	float NewZoom = FMath::FInterpTo(CurrentZoom, TargetZoom, DeltaTime, ZoomSmoothness);
 	CameraBoom->TargetArmLength = NewZoom;
+}
+
+void ARTSCameraManager::ProcessRotation(float DeltaTime)
+{
+	if (!bEnableRotation || !bIsRotating)
+	{
+		return;
+	}
+
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC)
+	{
+		return;
+	}
+
+	// Get current mouse position
+	float CurrentMouseX, CurrentMouseY;
+	if (!PC->GetMousePosition(CurrentMouseX, CurrentMouseY))
+	{
+		return;
+	}
+
+	// Calculate delta (movement in pixels)
+	float MouseDeltaX = CurrentMouseX - LastRotateMouseX;
+
+	// Apply rotation based on mouse drag (Kenshi-style)
+	TargetYaw += MouseDeltaX * RotationSpeed;
+
+	// Update last mouse position for next frame
+	LastRotateMouseX = CurrentMouseX;
+	LastRotateMouseY = CurrentMouseY;
 }
 
 FVector ARTSCameraManager::ClampToBounds(const FVector& Position) const

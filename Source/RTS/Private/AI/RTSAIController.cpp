@@ -7,10 +7,16 @@
 #include "NavigationSystem.h"
 #include "Blueprint/AIBlueprintHelperLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Navigation/PathFollowingComponent.h"
+#include "TimerManager.h"
 
 ARTSAIController::ARTSAIController()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	
+	// Enable replication for AI Controller
+	bReplicates = true;
+	SetReplicates(true);
 }
 
 void ARTSAIController::BeginPlay()
@@ -31,6 +37,14 @@ void ARTSAIController::Tick(float DeltaTime)
 	{
 		SetState(ERTSAIState::Dead);
 		return;
+	}
+
+	// Process command queue (Kenshi-style: process next command when idle)
+	if (CurrentState == ERTSAIState::Idle && CommandQueue.Num() > 0)
+	{
+		FRTSAICommand NextCommand = CommandQueue[0];
+		CommandQueue.RemoveAt(0);
+		ExecuteCommand(NextCommand);
 	}
 
 	// Process based on current state
@@ -91,18 +105,48 @@ void ARTSAIController::CommandMoveTo(FVector Location, bool bQueue)
 	Command.TargetLocation = Location;
 	Command.bQueue = bQueue;
 
+	// Kenshi-style: If queueing and not idle, add to queue
 	if (bQueue && CurrentState != ERTSAIState::Idle)
 	{
 		CommandQueue.Add(Command);
+		UE_LOG(LogTemp, Log, TEXT("Command queued: Move to %s (Queue size: %d)"), 
+			*Location.ToString(), CommandQueue.Num());
 		return;
 	}
 
-	CommandQueue.Empty();
-	CurrentTarget = nullptr;
-	MoveDestination = Location;
-	SetState(ERTSAIState::Moving);
+	// Not queueing - execute immediately
+	// If currently moving, handle smooth transition to new destination
+	if (CurrentState == ERTSAIState::Moving)
+	{
+		// Clear queue first
+		CommandQueue.Empty();
+		
+		// Check if new destination is very close to current destination
+		// If so, don't interrupt movement (prevents animation stutter from micro-adjustments)
+		float DistanceToCurrentDest = FVector::Dist(Location, MoveDestination);
+		if (DistanceToCurrentDest < AcceptanceRadius * 2.0f) // Within 2x acceptance radius
+		{
+			UE_LOG(LogTemp, Log, TEXT("New destination too close to current (%.2f < %.2f), ignoring"), 
+				DistanceToCurrentDest, AcceptanceRadius * 2.0f);
+			return; // Don't interrupt for small changes
+		}
+		
+		// New destination is significantly different - update smoothly
+		// SimpleMoveToLocation handles smooth transitions when called during movement
+		// It will automatically update the path without stuttering animation
+		// Just update destination and call SimpleMoveToLocation - Unreal handles smooth transition
+		MoveDestination = Location;
+		
+		// Update movement destination directly - SimpleMoveToLocation handles smooth path updates
+		// This prevents animation stutter by letting Unreal's pathfinding handle the transition
+		UAIBlueprintHelperLibrary::SimpleMoveToLocation(this, Location);
+		UE_LOG(LogTemp, Log, TEXT("Updating movement destination to %s (smooth transition)"), *Location.ToString());
+		return;
+	}
 
-	UAIBlueprintHelperLibrary::SimpleMoveToLocation(this, Location);
+	// Not moving - execute immediately and clear queue
+	CommandQueue.Empty();
+	ExecuteCommand(Command);
 }
 
 void ARTSAIController::CommandAttack(AActor* Target, bool bQueue)
@@ -117,15 +161,18 @@ void ARTSAIController::CommandAttack(AActor* Target, bool bQueue)
 	Command.TargetActor = Target;
 	Command.bQueue = bQueue;
 
+	// Kenshi-style: If queueing and not idle, add to queue
 	if (bQueue && CurrentState != ERTSAIState::Idle)
 	{
 		CommandQueue.Add(Command);
+		UE_LOG(LogTemp, Log, TEXT("Command queued: Attack %s (Queue size: %d)"), 
+			*Target->GetName(), CommandQueue.Num());
 		return;
 	}
 
+	// Not queueing or idle - execute immediately and clear queue
 	CommandQueue.Empty();
-	CurrentTarget = Target;
-	SetState(ERTSAIState::Attacking);
+	ExecuteCommand(Command);
 }
 
 void ARTSAIController::CommandFollow(AActor* Target, float FollowDistance, bool bQueue)
@@ -422,25 +469,57 @@ void ARTSAIController::ExecuteAttack()
 
 void ARTSAIController::ProcessNextCommand()
 {
-	if (CommandQueue.Num() == 0)
+	if (CommandQueue.Num() > 0)
 	{
-		return;
+		FRTSAICommand NextCommand = CommandQueue[0];
+		CommandQueue.RemoveAt(0);
+		ExecuteCommand(NextCommand);
 	}
+}
 
-	FRTSAICommand NextCommand = CommandQueue[0];
-	CommandQueue.RemoveAt(0);
-
-	switch (NextCommand.CommandType)
+void ARTSAIController::ExecuteCommand(const FRTSAICommand& Command)
+{
+	switch (Command.CommandType)
 	{
 		case ERTSAIState::Moving:
-			CommandMoveTo(NextCommand.TargetLocation, false);
+		{
+			CurrentTarget = nullptr;
+			MoveDestination = Command.TargetLocation;
+			
+			// Only change state if not already moving (prevents animation stutter)
+			if (CurrentState != ERTSAIState::Moving)
+			{
+				SetState(ERTSAIState::Moving);
+			}
+			
+			// Execute movement - SimpleMoveToLocation handles smooth transitions
+			// If already moving, it will smoothly change direction without stutter
+			UAIBlueprintHelperLibrary::SimpleMoveToLocation(this, Command.TargetLocation);
+			UE_LOG(LogTemp, Log, TEXT("Executing command: Move to %s"), *Command.TargetLocation.ToString());
 			break;
+		}
 		case ERTSAIState::Attacking:
-			CommandAttack(NextCommand.TargetActor, false);
+		{
+			if (Command.TargetActor)
+			{
+				CurrentTarget = Command.TargetActor;
+				SetState(ERTSAIState::Attacking);
+				UE_LOG(LogTemp, Log, TEXT("Executing command: Attack %s"), *Command.TargetActor->GetName());
+			}
 			break;
+		}
 		case ERTSAIState::Following:
-			CommandFollow(NextCommand.TargetActor, CurrentFollowDistance, false);
+		{
+			if (Command.TargetActor)
+			{
+				CurrentTarget = Command.TargetActor;
+				CurrentFollowDistance = 200.0f; // Default follow distance
+				SetState(ERTSAIState::Following);
+				UAIBlueprintHelperLibrary::SimpleMoveToActor(this, Command.TargetActor);
+				UE_LOG(LogTemp, Log, TEXT("Executing command: Follow %s"), *Command.TargetActor->GetName());
+			}
 			break;
+		}
 		default:
 			break;
 	}

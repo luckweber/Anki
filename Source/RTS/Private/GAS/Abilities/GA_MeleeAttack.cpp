@@ -3,6 +3,7 @@
 #include "GAS/Abilities/GA_MeleeAttack.h"
 #include "GAS/RTSAbilitySystemComponent.h"
 #include "GAS/RTSAttributeSet.h"
+#include "GAS/RTSGameplayTags.h"
 #include "Characters/RTSCharacterBase.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -223,7 +224,7 @@ void UGA_MeleeAttack::ApplyDamageToTarget(AActor* Target)
 	{
 		// Set damage value via SetByCaller
 		SpecHandle.Data.Get()->SetSetByCallerMagnitude(
-			FGameplayTag::RequestGameplayTag(FName("Data.Damage")),
+			FRTSGameplayTags::Get().Data_Damage,
 			FinalDamage
 		);
 

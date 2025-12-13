@@ -11,6 +11,7 @@ class UInputMappingContext;
 class UInputAction;
 class ARTSCharacterBase;
 class ARTSCameraManager;
+class ARTSHUD;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogRTSController, Log, All);
 
@@ -84,11 +85,11 @@ public:
 
 	/** Issue move command to selected units */
 	UFUNCTION(BlueprintCallable, Category = "RTS|Commands")
-	void CommandMoveToLocation(FVector Location);
+	void CommandMoveToLocation(FVector Location, bool bQueue = false);
 
 	/** Issue attack command to selected units */
 	UFUNCTION(BlueprintCallable, Category = "RTS|Commands")
-	void CommandAttackTarget(AActor* Target);
+	void CommandAttackTarget(AActor* Target, bool bQueue = false);
 
 	/** Issue stop command to selected units */
 	UFUNCTION(BlueprintCallable, Category = "RTS|Commands")
@@ -106,6 +107,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "RTS|Camera")
 	void FocusCameraOnSelection();
 
+	// ============================================
+	// HUD
+	// ============================================
+
+	/** Get the RTS HUD */
+	UFUNCTION(BlueprintPure, Category = "RTS|HUD")
+	ARTSHUD* GetRTSHUD() const;
+
+	/** Toggle inventory UI */
+	UFUNCTION(BlueprintCallable, Category = "RTS|HUD")
+	void ToggleInventoryUI(ARTSCharacterBase* InCharacter);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
@@ -119,13 +132,13 @@ protected:
 	/** Get hit result under cursor */
 	bool GetHitResultAtCursor(FHitResult& OutHit) const;
 
-	/** Server RPC: Move units to location */
+	/** Server RPC: Move units to location (Kenshi-style: bQueue for Shift+Click) */
 	UFUNCTION(Server, Reliable)
-	void ServerMoveUnitsToLocation(const TArray<ARTSCharacterBase*>& Units, FVector Location);
+	void ServerMoveUnitsToLocation(const TArray<ARTSCharacterBase*>& Units, FVector Location, bool bQueue = false);
 
-	/** Server RPC: Attack target */
+	/** Server RPC: Attack target (Kenshi-style: bQueue for Shift+Click) */
 	UFUNCTION(Server, Reliable)
-	void ServerAttackTarget(const TArray<ARTSCharacterBase*>& Units, AActor* Target);
+	void ServerAttackTarget(const TArray<ARTSCharacterBase*>& Units, AActor* Target, bool bQueue = false);
 
 private:
 	/** Time when select was pressed (for drag selection) */
@@ -136,4 +149,16 @@ private:
 
 	/** Is select currently held */
 	bool bIsSelectHeld;
+
+	/** Time when last command was issued (to prevent spam) */
+	float LastCommandTime;
+
+	/** Minimum time between commands (seconds) */
+	static constexpr float MinCommandInterval = 0.1f;
+
+	/** Last command location (to prevent duplicate commands) */
+	FVector LastCommandLocation;
+
+	/** Minimum distance for new command (to prevent spam) */
+	static constexpr float MinCommandDistance = 50.0f;
 };

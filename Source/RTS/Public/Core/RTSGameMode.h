@@ -7,6 +7,7 @@
 #include "RTSGameMode.generated.h"
 
 class ARTSCameraManager;
+class ARTSHUD;
 
 /**
  * ARTSGameMode

@@ -2,6 +2,7 @@
 
 #include "GAS/Effects/RTSGameplayEffects.h"
 #include "GAS/RTSAttributeSet.h"
+#include "GAS/RTSGameplayTags.h"
 #include "GameplayEffectTypes.h"
 
 // ============================================
@@ -19,7 +20,7 @@ UGE_Damage::UGE_Damage()
 	
 	// Use SetByCaller for dynamic damage values
 	FSetByCallerFloat SetByCaller;
-	SetByCaller.DataTag = FGameplayTag::RequestGameplayTag(FName("Data.Damage"));
+	SetByCaller.DataTag = FRTSGameplayTags::Get().Data_Damage;
 	DamageModifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(SetByCaller);
 	
 	Modifiers.Add(DamageModifier);

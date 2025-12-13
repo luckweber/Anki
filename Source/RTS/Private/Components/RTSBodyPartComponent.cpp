@@ -4,6 +4,11 @@
 #include "Net/UnrealNetwork.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/AnimationAsset.h"
+#include "GameFramework/Character.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 // Target weights for random body part selection
 const TMap<ERTSBodyPart, float> URTSBodyPartComponent::BodyPartTargetWeights = {
@@ -26,6 +31,8 @@ void URTSBodyPartComponent::BeginPlay()
 {
 	Super::BeginPlay();
 	InitializeBodyParts();
+	InitializeBoneMapping();
+	SetupLeaderPoseComponents();
 }
 
 void URTSBodyPartComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -104,6 +111,59 @@ void URTSBodyPartComponent::InitializeBodyParts()
 	}
 }
 
+void URTSBodyPartComponent::InitializeBoneMapping()
+{
+	// Only initialize if mapping is empty (allows manual override in Blueprint/Editor)
+	if (BoneToBodyPartMap.Num() > 0)
+	{
+		return;
+	}
+
+	// Default bone name mappings (common Unreal Engine skeleton names)
+	// These can be overridden in Blueprint or Editor
+	
+	// Head bones
+	BoneToBodyPartMap.Add(TEXT("head"), ERTSBodyPart::Head);
+	BoneToBodyPartMap.Add(TEXT("skull"), ERTSBodyPart::Head);
+	BoneToBodyPartMap.Add(TEXT("head_01"), ERTSBodyPart::Head);
+	
+	// Chest/Upper spine bones
+	BoneToBodyPartMap.Add(TEXT("spine_01"), ERTSBodyPart::Chest);
+	BoneToBodyPartMap.Add(TEXT("spine1"), ERTSBodyPart::Chest);
+	BoneToBodyPartMap.Add(TEXT("spine_1"), ERTSBodyPart::Chest);
+	BoneToBodyPartMap.Add(TEXT("chest"), ERTSBodyPart::Chest);
+	
+	// Stomach/Lower spine bones
+	BoneToBodyPartMap.Add(TEXT("spine_02"), ERTSBodyPart::Stomach);
+	BoneToBodyPartMap.Add(TEXT("spine2"), ERTSBodyPart::Stomach);
+	BoneToBodyPartMap.Add(TEXT("spine_2"), ERTSBodyPart::Stomach);
+	BoneToBodyPartMap.Add(TEXT("spine_03"), ERTSBodyPart::Stomach);
+	BoneToBodyPartMap.Add(TEXT("spine3"), ERTSBodyPart::Stomach);
+	BoneToBodyPartMap.Add(TEXT("stomach"), ERTSBodyPart::Stomach);
+	
+	// Left arm bones
+	BoneToBodyPartMap.Add(TEXT("upperarm_l"), ERTSBodyPart::LeftArm);
+	BoneToBodyPartMap.Add(TEXT("lowerarm_l"), ERTSBodyPart::LeftArm);
+	BoneToBodyPartMap.Add(TEXT("hand_l"), ERTSBodyPart::LeftArm);
+	BoneToBodyPartMap.Add(TEXT("clavicle_l"), ERTSBodyPart::LeftArm);
+	
+	// Right arm bones
+	BoneToBodyPartMap.Add(TEXT("upperarm_r"), ERTSBodyPart::RightArm);
+	BoneToBodyPartMap.Add(TEXT("lowerarm_r"), ERTSBodyPart::RightArm);
+	BoneToBodyPartMap.Add(TEXT("hand_r"), ERTSBodyPart::RightArm);
+	BoneToBodyPartMap.Add(TEXT("clavicle_r"), ERTSBodyPart::RightArm);
+	
+	// Left leg bones
+	BoneToBodyPartMap.Add(TEXT("thigh_l"), ERTSBodyPart::LeftLeg);
+	BoneToBodyPartMap.Add(TEXT("calf_l"), ERTSBodyPart::LeftLeg);
+	BoneToBodyPartMap.Add(TEXT("foot_l"), ERTSBodyPart::LeftLeg);
+	
+	// Right leg bones
+	BoneToBodyPartMap.Add(TEXT("thigh_r"), ERTSBodyPart::RightLeg);
+	BoneToBodyPartMap.Add(TEXT("calf_r"), ERTSBodyPart::RightLeg);
+	BoneToBodyPartMap.Add(TEXT("foot_r"), ERTSBodyPart::RightLeg);
+}
+
 // ============================================
 // DAMAGE & HEALING
 // ============================================
@@ -149,6 +209,10 @@ float URTSBodyPartComponent::ApplyDamageToBodyPart(ERTSBodyPart BodyPart, float 
 	if (PartData.CurrentHealth <= 0.0f && !PartData.bIsDestroyed)
 	{
 		PartData.bIsDestroyed = true;
+		
+		// Hide the body part mesh if using modular approach
+		SetBodyPartMeshVisibility(BodyPart, false);
+		
 		OnBodyPartDestroyed.Broadcast(BodyPart);
 	}
 
@@ -522,5 +586,249 @@ void URTSBodyPartComponent::HandleRecovery()
 	OnRecovered.Broadcast();
 
 	UE_LOG(LogTemp, Log, TEXT("Character recovered from KO"));
+}
+
+// ============================================
+// SKELETAL MESH MAPPING
+// ============================================
+
+USkeletalMeshComponent* URTSBodyPartComponent::GetSkeletalMeshComponent() const
+{
+	if (AActor* Owner = GetOwner())
+	{
+		// Try to get skeletal mesh component from character
+		if (ACharacter* Character = Cast<ACharacter>(Owner))
+		{
+			return Character->GetMesh();
+		}
+		
+		// Try to find any skeletal mesh component
+		return Owner->FindComponentByClass<USkeletalMeshComponent>();
+	}
+	
+	return nullptr;
+}
+
+ERTSBodyPart URTSBodyPartComponent::GetBodyPartFromBoneName(FName BoneName) const
+{
+	// Check if we have a mapping for this bone
+	if (BoneToBodyPartMap.Contains(BoneName))
+	{
+		return BoneToBodyPartMap[BoneName];
+	}
+	
+	// Fallback: Try to match common bone name patterns
+	FString BoneNameStr = BoneName.ToString().ToLower();
+	
+	if (BoneNameStr.Contains(TEXT("head")) || BoneNameStr.Contains(TEXT("skull")))
+	{
+		return ERTSBodyPart::Head;
+	}
+	else if (BoneNameStr.Contains(TEXT("spine")) || BoneNameStr.Contains(TEXT("chest")) || BoneNameStr.Contains(TEXT("torso")))
+	{
+		// Check if it's upper or lower spine
+		if (BoneNameStr.Contains(TEXT("spine_01")) || BoneNameStr.Contains(TEXT("spine1")) || BoneNameStr.Contains(TEXT("upper")))
+		{
+			return ERTSBodyPart::Chest;
+		}
+		else if (BoneNameStr.Contains(TEXT("spine_02")) || BoneNameStr.Contains(TEXT("spine2")) || BoneNameStr.Contains(TEXT("lower")))
+		{
+			return ERTSBodyPart::Stomach;
+		}
+		return ERTSBodyPart::Chest; // Default to chest
+	}
+	else if (BoneNameStr.Contains(TEXT("stomach")) || BoneNameStr.Contains(TEXT("abdomen")))
+	{
+		return ERTSBodyPart::Stomach;
+	}
+	else if (BoneNameStr.Contains(TEXT("arm_l")) || BoneNameStr.Contains(TEXT("leftarm")) || BoneNameStr.Contains(TEXT("l_arm")))
+	{
+		return ERTSBodyPart::LeftArm;
+	}
+	else if (BoneNameStr.Contains(TEXT("arm_r")) || BoneNameStr.Contains(TEXT("rightarm")) || BoneNameStr.Contains(TEXT("r_arm")))
+	{
+		return ERTSBodyPart::RightArm;
+	}
+	else if (BoneNameStr.Contains(TEXT("leg_l")) || BoneNameStr.Contains(TEXT("leftleg")) || BoneNameStr.Contains(TEXT("l_leg")))
+	{
+		return ERTSBodyPart::LeftLeg;
+	}
+	else if (BoneNameStr.Contains(TEXT("leg_r")) || BoneNameStr.Contains(TEXT("rightleg")) || BoneNameStr.Contains(TEXT("r_leg")))
+	{
+		return ERTSBodyPart::RightLeg;
+	}
+	
+	// Default to chest if no match found
+	return ERTSBodyPart::Chest;
+}
+
+ERTSBodyPart URTSBodyPartComponent::GetBodyPartFromHitLocation(const FVector& HitLocation, const FVector& HitDirection) const
+{
+	// First, try to use modular body part meshes (best approach)
+	// Check which body part mesh was hit
+	ERTSBodyPart ClosestBodyPart = ERTSBodyPart::None;
+	float ClosestDistance = MAX_FLT;
+	
+	for (const auto& Pair : BodyPartMeshComponents)
+	{
+		ERTSBodyPart BodyPart = Pair.Key;
+		USkeletalMeshComponent* BodyPartMesh = Pair.Value;
+		
+		if (BodyPartMesh && BodyPartMesh->IsVisible())
+		{
+			// Get mesh bounds
+			FBoxSphereBounds Bounds = BodyPartMesh->CalcBounds(BodyPartMesh->GetComponentTransform());
+			float Distance = FVector::Dist(HitLocation, Bounds.Origin);
+			
+			// Check if hit is within bounds
+			if (Bounds.GetBox().IsInside(HitLocation) || Distance < Bounds.SphereRadius)
+			{
+				if (Distance < ClosestDistance)
+				{
+					ClosestDistance = Distance;
+					ClosestBodyPart = BodyPart;
+				}
+			}
+		}
+	}
+	
+	if (ClosestBodyPart != ERTSBodyPart::None)
+	{
+		return ClosestBodyPart;
+	}
+	
+	// Fallback: Use main skeletal mesh bone detection
+	USkeletalMeshComponent* SkeletalMesh = GetSkeletalMeshComponent();
+	if (!SkeletalMesh || !SkeletalMesh->GetSkeletalMeshAsset())
+	{
+		// No skeletal mesh, use height-based fallback
+		float ActorHeight = GetOwner() ? GetOwner()->GetActorLocation().Z : 0.0f;
+		float HitHeight = HitLocation.Z;
+		float HeightDiff = HitHeight - ActorHeight;
+		
+		if (HeightDiff > 50.0f) return ERTSBodyPart::Head;
+		else if (HeightDiff > 0.0f) return ERTSBodyPart::Chest;
+		else if (HeightDiff > -30.0f) return ERTSBodyPart::Stomach;
+		else return (FMath::RandBool() ? ERTSBodyPart::LeftLeg : ERTSBodyPart::RightLeg);
+	}
+	
+	// Find closest bone to hit location
+	FName ClosestBoneName = NAME_None;
+	float ClosestBoneDistance = MAX_FLT;
+	
+	// Get all bone names from skeletal mesh
+	const USkeletalMesh* Mesh = SkeletalMesh->GetSkeletalMeshAsset();
+	if (Mesh)
+	{
+		const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+		
+		for (int32 BoneIndex = 0; BoneIndex < RefSkeleton.GetNum(); ++BoneIndex)
+		{
+			FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
+			FVector BoneWorldLocation = SkeletalMesh->GetBoneLocation(BoneName, EBoneSpaces::WorldSpace);
+			
+			float Distance = FVector::Dist(HitLocation, BoneWorldLocation);
+			if (Distance < ClosestBoneDistance)
+			{
+				ClosestBoneDistance = Distance;
+				ClosestBoneName = BoneName;
+			}
+		}
+	}
+	
+	// If we found a bone, map it to a body part
+	if (ClosestBoneName != NAME_None)
+	{
+		return GetBodyPartFromBoneName(ClosestBoneName);
+	}
+	
+	// Fallback: Use height-based detection
+	float ActorHeight = GetOwner() ? GetOwner()->GetActorLocation().Z : 0.0f;
+	float HitHeight = HitLocation.Z;
+	float HeightDiff = HitHeight - ActorHeight;
+	
+	// Estimate body part based on height (relative to character)
+	// This is a simple fallback - bone-based detection is preferred
+	if (HeightDiff > 50.0f) // Upper body
+	{
+		return ERTSBodyPart::Head;
+	}
+	else if (HeightDiff > 0.0f) // Mid body
+	{
+		return ERTSBodyPart::Chest;
+	}
+	else if (HeightDiff > -30.0f) // Lower mid body
+	{
+		return ERTSBodyPart::Stomach;
+	}
+		else // Lower body
+	{
+		// Randomly choose left or right leg
+		return (FMath::RandBool() ? ERTSBodyPart::LeftLeg : ERTSBodyPart::RightLeg);
+	}
+}
+
+USkeletalMeshComponent* URTSBodyPartComponent::GetBodyPartMeshComponent(ERTSBodyPart BodyPart) const
+{
+	if (BodyPartMeshComponents.Contains(BodyPart))
+	{
+		return BodyPartMeshComponents[BodyPart];
+	}
+	return nullptr;
+}
+
+void URTSBodyPartComponent::SetBodyPartMeshComponent(ERTSBodyPart BodyPart, USkeletalMeshComponent* MeshComponent)
+{
+	if (MeshComponent)
+	{
+		BodyPartMeshComponents.Add(BodyPart, MeshComponent);
+		// Setup Leader Pose Component if we have a main mesh
+		SetupLeaderPoseComponents();
+	}
+	else
+	{
+		BodyPartMeshComponents.Remove(BodyPart);
+	}
+}
+
+void URTSBodyPartComponent::SetBodyPartMeshVisibility(ERTSBodyPart BodyPart, bool bVisible)
+{
+	if (USkeletalMeshComponent* MeshComp = GetBodyPartMeshComponent(BodyPart))
+	{
+		MeshComp->SetVisibility(bVisible);
+		MeshComp->SetHiddenInGame(!bVisible);
+	}
+}
+
+void URTSBodyPartComponent::SetupLeaderPoseComponents()
+{
+	// Get the main skeletal mesh (from Character's GetMesh())
+	USkeletalMeshComponent* MainMesh = GetSkeletalMeshComponent();
+	if (!MainMesh)
+	{
+		return;
+	}
+
+	// Setup each body part mesh to follow the main mesh's pose
+	for (auto& Pair : BodyPartMeshComponents)
+	{
+		ERTSBodyPart BodyPart = Pair.Key;
+		USkeletalMeshComponent* BodyPartMesh = Pair.Value;
+		
+		if (BodyPartMesh && BodyPartMesh != MainMesh)
+		{
+			// First, attach the body part mesh as a child of the main mesh
+			// This ensures proper hierarchy and positioning
+			// Always re-attach to ensure correct parent (even if already attached elsewhere)
+			BodyPartMesh->AttachToComponent(
+				MainMesh,
+				FAttachmentTransformRules::SnapToTargetNotIncludingScale
+			);
+			
+			// Set the main mesh as the leader pose component
+			// This synchronizes animations between all body parts
+			BodyPartMesh->SetLeaderPoseComponent(MainMesh);
+		}
+	}
 }
 

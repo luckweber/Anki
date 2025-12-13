@@ -2,6 +2,7 @@
 
 #include "GAS/Executions/RTSDamageExecution.h"
 #include "GAS/RTSAttributeSet.h"
+#include "GAS/RTSGameplayTags.h"
 #include "AbilitySystemComponent.h"
 
 // Declare attribute capture for static initialization
@@ -72,7 +73,7 @@ void URTSDamageExecution::Execute_Implementation(
 	
 	// Try to get base damage from SetByCaller
 	BaseDamage = Spec.GetSetByCallerMagnitude(
-		FGameplayTag::RequestGameplayTag(FName("Data.Damage")), 
+		FRTSGameplayTags::Get().Data_Damage, 
 		false,  // Don't warn if not found
 		0.0f    // Default value
 	);

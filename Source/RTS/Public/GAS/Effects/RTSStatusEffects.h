@@ -19,6 +19,8 @@ class RTS_API UGE_Bleeding : public UGameplayEffect
 
 public:
 	UGE_Bleeding();
+	
+	virtual void PostInitProperties() override;
 };
 
 /**
@@ -34,6 +36,8 @@ class RTS_API UGE_KnockedOut : public UGameplayEffect
 
 public:
 	UGE_KnockedOut();
+	
+	virtual void PostInitProperties() override;
 };
 
 /**
@@ -49,6 +53,8 @@ class RTS_API UGE_Stunned : public UGameplayEffect
 
 public:
 	UGE_Stunned();
+	
+	virtual void PostInitProperties() override;
 };
 
 /**
@@ -64,6 +70,8 @@ class RTS_API UGE_Recovering : public UGameplayEffect
 
 public:
 	UGE_Recovering();
+	
+	virtual void PostInitProperties() override;
 };
 
 /**

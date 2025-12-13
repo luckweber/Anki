@@ -86,21 +86,21 @@ public:
 	// ZOOM SETTINGS
 	// ============================================
 
-	/** Minimum zoom distance (closest) */
+	/** Minimum zoom distance (closest) - Kenshi allows very close zoom */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RTS Camera|Zoom")
-	float MinZoom = 500.0f;
+	float MinZoom = 200.0f;
 
 	/** Maximum zoom distance (furthest) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RTS Camera|Zoom")
-	float MaxZoom = 3000.0f;
+	float MaxZoom = 5000.0f;
 
 	/** Default/starting zoom distance */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RTS Camera|Zoom")
-	float DefaultZoom = 1500.0f;
+	float DefaultZoom = 1200.0f;
 
 	/** How much each scroll tick changes zoom */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RTS Camera|Zoom")
-	float ZoomStep = 200.0f;
+	float ZoomStep = 150.0f;
 
 	/** How quickly zoom changes (lerp speed) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RTS Camera|Zoom")
@@ -110,17 +110,21 @@ public:
 	// ROTATION SETTINGS
 	// ============================================
 
-	/** Camera pitch angle (tilt) */
+	/** Camera pitch angle (tilt) - Kenshi uses ~-45 to -60 degrees */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RTS Camera|Rotation")
-	float CameraPitch = -60.0f;
+	float CameraPitch = -50.0f;
 
-	/** Enable camera rotation with middle mouse */
+	/** Enable camera rotation with middle mouse (Kenshi style) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RTS Camera|Rotation")
 	bool bEnableRotation = true;
 
-	/** Rotation speed */
+	/** Rotation speed - Kenshi uses smooth rotation (degrees per pixel of mouse movement) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RTS Camera|Rotation")
-	float RotationSpeed = 100.0f;
+	float RotationSpeed = 0.5f;
+
+	/** Enable rotation with Ctrl key (Kenshi alternative) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RTS Camera|Rotation")
+	bool bEnableCtrlRotation = true;
 
 	// ============================================
 	// BOUNDS SETTINGS
@@ -157,6 +161,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS Camera|Input")
 	UInputAction* FastMoveAction;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RTS Camera|Input")
+	UInputAction* CtrlRotateAction;
+
 	// ============================================
 	// FUNCTIONS
 	// ============================================
@@ -179,13 +186,17 @@ protected:
 	// Input handlers
 	void HandleMove(const FInputActionValue& Value);
 	void HandleZoom(const FInputActionValue& Value);
-	void HandleRotate(const FInputActionValue& Value);
+	void HandleRotateStart(const FInputActionValue& Value);
+	void HandleRotateEnd(const FInputActionValue& Value);
+	void HandleCtrlRotateStart(const FInputActionValue& Value);
+	void HandleCtrlRotateEnd(const FInputActionValue& Value);
 	void HandleFastMove(const FInputActionValue& Value);
 
 	// Movement processing
 	void ProcessEdgeScrolling(float DeltaTime);
 	void ProcessMovement(float DeltaTime);
 	void ProcessZoom(float DeltaTime);
+	void ProcessRotation(float DeltaTime);
 
 	// Apply bounds to position
 	FVector ClampToBounds(const FVector& Position) const;
@@ -208,5 +219,9 @@ private:
 
 	/** Is rotating */
 	bool bIsRotating = false;
+
+	/** Last mouse position for rotation delta calculation */
+	float LastRotateMouseX = 0.0f;
+	float LastRotateMouseY = 0.0f;
 };
 

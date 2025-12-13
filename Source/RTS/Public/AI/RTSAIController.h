@@ -221,5 +221,8 @@ private:
 
 	/** Process next command in queue */
 	void ProcessNextCommand();
+
+	/** Execute a command */
+	void ExecuteCommand(const FRTSAICommand& Command);
 };
 

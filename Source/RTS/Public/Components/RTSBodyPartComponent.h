@@ -219,9 +219,44 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RTS|BodyPart|Config")
 	TSubclassOf<UGameplayEffect> KOEffect;
 
+	// ============================================
+	// SKELETAL MESH MAPPING
+	// ============================================
+
+	/** Map bone names to body parts for hit detection (fallback method) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RTS|BodyPart|SkeletalMesh")
+	TMap<FName, ERTSBodyPart> BoneToBodyPartMap;
+
+	/** Map body parts to their skeletal mesh components (modular approach) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RTS|BodyPart|SkeletalMesh")
+	TMap<ERTSBodyPart, class USkeletalMeshComponent*> BodyPartMeshComponents;
+
+	/** Get body part from bone name (for hit detection) */
+	UFUNCTION(BlueprintCallable, Category = "RTS|BodyPart")
+	ERTSBodyPart GetBodyPartFromBoneName(FName BoneName) const;
+
+	/** Get body part from hit location (uses skeletal mesh if available) */
+	UFUNCTION(BlueprintCallable, Category = "RTS|BodyPart")
+	ERTSBodyPart GetBodyPartFromHitLocation(const FVector& HitLocation, const FVector& HitDirection) const;
+
+	/** Get skeletal mesh component for a specific body part */
+	UFUNCTION(BlueprintCallable, Category = "RTS|BodyPart")
+	class USkeletalMeshComponent* GetBodyPartMeshComponent(ERTSBodyPart BodyPart) const;
+
+	/** Set skeletal mesh component for a body part (modular approach) */
+	UFUNCTION(BlueprintCallable, Category = "RTS|BodyPart")
+	void SetBodyPartMeshComponent(ERTSBodyPart BodyPart, class USkeletalMeshComponent* MeshComponent);
+
+	/** Hide/show a body part mesh (when destroyed or damaged) */
+	UFUNCTION(BlueprintCallable, Category = "RTS|BodyPart")
+	void SetBodyPartMeshVisibility(ERTSBodyPart BodyPart, bool bVisible);
+
 protected:
 	/** Initialize body parts with default values */
 	void InitializeBodyParts();
+
+	/** Initialize bone to body part mapping with default values */
+	void InitializeBoneMapping();
 
 	/** Process bleeding damage over time */
 	void ProcessBleeding(float DeltaTime);
@@ -246,6 +281,12 @@ protected:
 
 	/** Get body part index in array */
 	int32 GetBodyPartIndex(ERTSBodyPart BodyPart) const;
+
+	/** Get skeletal mesh component from owner (main mesh) */
+	class USkeletalMeshComponent* GetSkeletalMeshComponent() const;
+
+	/** Setup Leader Pose Component for modular body parts */
+	void SetupLeaderPoseComponents();
 
 	/** Handle character death */
 	void HandleDeath(ERTSBodyPart CausingPart);

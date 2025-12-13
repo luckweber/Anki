@@ -4,6 +4,8 @@
 #include "GAS/RTSAttributeSet.h"
 #include "GAS/RTSGameplayTags.h"
 #include "GameplayTagContainer.h"
+#include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
+#include "GameplayEffectComponents/TargetTagRequirementsGameplayEffectComponent.h"
 
 // ============================================
 // GE_Bleeding
@@ -26,9 +28,17 @@ UGE_Bleeding::UGE_Bleeding()
 	DamageModifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(BleedDamage);
 	
 	Modifiers.Add(DamageModifier);
+}
 
-	// Add bleeding tag
-	InheritableOwnedTagsContainer.AddTag(FGameplayTag::RequestGameplayTag(FName("State.Bleeding")));
+void UGE_Bleeding::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	// Add bleeding tag using new API (safe to call after initialization)
+	UTargetTagsGameplayEffectComponent& TagsComponent = FindOrAddComponent<UTargetTagsGameplayEffectComponent>();
+	FInheritedTagContainer TagContainer;
+	TagContainer.Added.AddTag(FRTSGameplayTags::Get().State_Bleeding);
+	TagsComponent.SetAndApplyTargetTagChanges(TagContainer);
 }
 
 // ============================================
@@ -54,13 +64,22 @@ UGE_KnockedOut::UGE_KnockedOut()
 	AttackModifier.ModifierOp = EGameplayModOp::Override;
 	AttackModifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(ZeroSpeed);
 	Modifiers.Add(AttackModifier);
+}
 
-	// Add KO tags
-	InheritableOwnedTagsContainer.AddTag(FGameplayTag::RequestGameplayTag(FName("State.Unconscious")));
+void UGE_KnockedOut::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	// Add KO tags using new API (safe to call after initialization)
+	UTargetTagsGameplayEffectComponent& TagsComponent = FindOrAddComponent<UTargetTagsGameplayEffectComponent>();
+	FInheritedTagContainer TagContainer;
+	TagContainer.Added.AddTag(FRTSGameplayTags::Get().State_Unconscious);
+	TagsComponent.SetAndApplyTargetTagChanges(TagContainer);
 	
-	// Block abilities while KO'd
-	FInheritedTagContainer BlockedTags;
-	BlockedTags.AddTag(FGameplayTag::RequestGameplayTag(FName("Ability.Active")));
+	// Block abilities while KO'd using new API
+	// Using OngoingTagRequirements.IgnoreTags to prevent abilities from being active while KO'd
+	UTargetTagRequirementsGameplayEffectComponent& RequirementsComponent = FindOrAddComponent<UTargetTagRequirementsGameplayEffectComponent>();
+	RequirementsComponent.OngoingTagRequirements.IgnoreTags.AddTag(FRTSGameplayTags::Get().Ability_Active);
 }
 
 // ============================================
@@ -80,9 +99,17 @@ UGE_Stunned::UGE_Stunned()
 	ZeroSpeed.Value = 0.0f;
 	MovementModifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(ZeroSpeed);
 	Modifiers.Add(MovementModifier);
+}
 
-	// Add stun tag
-	InheritableOwnedTagsContainer.AddTag(FGameplayTag::RequestGameplayTag(FName("State.Stunned")));
+void UGE_Stunned::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	// Add stun tag using new API (safe to call after initialization)
+	UTargetTagsGameplayEffectComponent& TagsComponent = FindOrAddComponent<UTargetTagsGameplayEffectComponent>();
+	FInheritedTagContainer TagContainer;
+	TagContainer.Added.AddTag(FRTSGameplayTags::Get().State_Stunned);
+	TagsComponent.SetAndApplyTargetTagChanges(TagContainer);
 }
 
 // ============================================
@@ -111,9 +138,17 @@ UGE_Recovering::UGE_Recovering()
 	AttackModifier.ModifierOp = EGameplayModOp::Override;
 	AttackModifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(HalfSpeed);
 	Modifiers.Add(AttackModifier);
+}
 
-	// Add recovering tag
-	InheritableOwnedTagsContainer.AddTag(FGameplayTag::RequestGameplayTag(FName("State.Recovering")));
+void UGE_Recovering::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	// Add recovering tag using new API (safe to call after initialization)
+	UTargetTagsGameplayEffectComponent& TagsComponent = FindOrAddComponent<UTargetTagsGameplayEffectComponent>();
+	FInheritedTagContainer TagContainer;
+	TagContainer.Added.AddTag(FRTSGameplayTags::Get().State_Recovering);
+	TagsComponent.SetAndApplyTargetTagChanges(TagContainer);
 }
 
 // ============================================

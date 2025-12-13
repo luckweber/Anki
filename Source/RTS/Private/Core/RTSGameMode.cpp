@@ -5,6 +5,7 @@
 #include "Core/RTSPlayerState.h"
 #include "Player/RTSPlayerController.h"
 #include "Player/RTSCameraManager.h"
+#include "UI/RTSHUD.h"
 #include "UObject/ConstructorHelpers.h"
 
 ARTSGameMode::ARTSGameMode()
@@ -13,6 +14,7 @@ ARTSGameMode::ARTSGameMode()
 	PlayerControllerClass = ARTSPlayerController::StaticClass();
 	GameStateClass = ARTSGameState::StaticClass();
 	PlayerStateClass = ARTSPlayerState::StaticClass();
+	HUDClass = ARTSHUD::StaticClass();
 	
 	// Use the camera manager as the default pawn
 	DefaultPawnClass = ARTSCameraManager::StaticClass();
